@@ -64,6 +64,14 @@ online. A separate disposable test profile is recommended, not a guarantee of
 isolation. If the launcher starts but a backend still fails, report that error
 separately instead of broadening the fallback.
 
-ChatGPT Desktop's exact Linux build on the Fold7 has not yet been verified. This
-command only tests compatibility at the Electron startup boundary; it is not a
-claim that ChatGPT, its sign-in, or Codex tooling functions on that device.
+The official ARM64 `.deb` version 26.1218.102019 (downloaded from OpenAI's
+published Linux download link) was inspected statically. It contains the
+`chatgpt` symlink, a sibling `ChatGPT` executable, `resources/app.asar`,
+`resources.pak`, and `icudtl.dat`. The launcher forwards its argument list to
+that executable. A synthetic regression fixture mirrors this layout and checks
+menu detection and argument forwarding. The observed package SHA-256 is
+`d4ff99652f15abe1568dbf296e83f65ed5098fdb70950005725a44de2df73965`.
+No executable from that package was run, and the earlier 26.1215.41732 build
+and a physical Fold7 remain untested. This command only tests compatibility at
+the Electron startup boundary; it is not a claim that ChatGPT, sign-in or Codex
+work on that device.

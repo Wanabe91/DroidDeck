@@ -341,6 +341,36 @@ class ElectronCompatibility(unittest.TestCase):
         self.assertFalse(self.user.exists())
         self.assertEqual(len(self.launches()[1]), 1)
 
+    def test_chatgpt_package_style_launcher_forwards_arguments_and_is_detected(self):
+        # The official ARM64 package uses /usr/bin/chatgpt -> ../lib/chatgpt/codex-launcher,
+        # a shell launcher forwarding all arguments to a sibling ChatGPT binary.
+        bin_dir = self.base / "usr/bin"
+        runtime = self.base / "usr/lib/chatgpt"
+        bin_dir.mkdir(parents=True)
+        runtime.mkdir(parents=True)
+        (runtime / "resources").mkdir()
+        (runtime / "resources/app.asar").touch()
+        (runtime / "icudtl.dat").touch()
+        installed = runtime / "ChatGPT"
+        installed.write_text(self.app.read_text())
+        installed.chmod(0o755)
+        launcher = runtime / "codex-launcher"
+        launcher.write_text('#!/bin/sh\nbin=$(readlink -f "$0")\nexec "${bin%/*}/ChatGPT" "$@"\n')
+        launcher.chmod(0o755)
+        (bin_dir / "chatgpt").symlink_to("../lib/chatgpt/codex-launcher")
+        entry = "[Desktop Entry]\nType=Application\nName=ChatGPT\nExec=" + str(bin_dir / "chatgpt") + " %U\n"
+        desktop = self.sys / "chatgpt.desktop"
+        desktop.write_text(entry)
+        self.assertTrue(COMPAT["eligible"](entry, desktop, set()))
+        self.cfg.unlink()
+        env = dict(self.env, PATH=str(bin_dir) + os.pathsep + self.env["PATH"])
+        result = subprocess.run([sys.executable, str(SCRIPT), "test-once", "--acknowledge-unsandboxed-test",
+                                 "chatgpt", "--ozone-platform=x11"], env=env, capture_output=True, timeout=4)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = [json.loads(row)[0] for row in self.log.read_text().splitlines()]
+        self.assertEqual(rows, [["--ozone-platform=x11"], ["--no-sandbox", "--ozone-platform=x11"]])
+        self.assertFalse(self.cfg.exists())
+
     def test_one_time_test_requires_explicit_acknowledgment_direct_native_command(self):
         base = [sys.executable, str(SCRIPT), "test-once"]
         ack = "--acknowledge-unsandboxed-test"
