@@ -164,16 +164,18 @@ def first_attempt(argv):
     return proc.returncode, failed_in_time and found and not cancelled
 
 
-def start(argv):
+def start(argv, *, once=False):
     idx = command_index(argv)
     if idx is None or any(a in ("--no-sandbox", "--enable-sandbox") or a.startswith("--type=")
                           for a in argv[idx + 1:]):
         os.execvp(argv[0], argv)
+    if once and (idx != 0 or not os.environ.get("DDNATV_ROOT")):
+        raise SystemExit("A one-time compatibility test requires a direct command in native DroidDeck.")
     if idx:
         # Gamescope redirects stderr and owns the game window. Observe the application inside it.
         inner = [sys.executable, os.path.abspath(__file__), "run", *argv[idx:]]
         os.execvp(argv[0], [*argv[:idx], *inner])
-    if not enabled() or os.environ.get("ELECTRON_RUN_AS_NODE"):
+    if (not once and not enabled()) or os.environ.get("ELECTRON_RUN_AS_NODE"):
         os.execvp(argv[0], argv)
     status, retry = first_attempt(argv)
     if retry:
@@ -379,6 +381,15 @@ def watch():
 def main(argv):
     if argv[:1] == ["run"] and len(argv) > 1:
         return start(argv[1:])
+    if argv[:1] == ["test-once"]:
+        if len(argv) < 3 or argv[1] != "--acknowledge-unsandboxed-test":
+            raise SystemExit("test-once requires --acknowledge-unsandboxed-test COMMAND [ARGS...]\n"
+                             "This is for a trusted offline startup test, not browsing or signing in.")
+        if not os.environ.get("DDNATV_ROOT") or command_index(argv[2:]) != 0:
+            raise SystemExit("A one-time compatibility test requires a direct command in native DroidDeck.")
+        write_stderr(b"DroidDeck: one-time startup test; a sandbox failure may cause an unsandboxed retry. "
+                     b"Do not browse or sign in. No desktop compatibility settings are changed.\n")
+        return start(argv[2:], once=True)
     if argv == ["watch"]:
         watch()
     elif argv in (["enable"], ["disable"], ["sync"]):
@@ -395,7 +406,7 @@ def main(argv):
             subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "watch"], start_new_session=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
-        raise SystemExit("usage: droiddeck-electron-compat {enable|disable|sync|watch|run COMMAND...}")
+        raise SystemExit("usage: droiddeck-electron-compat {enable|disable|sync|watch|run COMMAND...|test-once --acknowledge-unsandboxed-test COMMAND...}")
     return 0
 
 

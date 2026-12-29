@@ -37,3 +37,33 @@ droiddeck-electron-compat disable
 DroidDeck removes the menu overrides it generated and restores commands in
 customized entries. Quit and reopen any app that already ran without its sandbox
 to apply the change to that app.
+
+## Diagnose a single direct launch (without enabling desktop-wide fallback)
+
+For an installed application such as the ARM64 ChatGPT desktop package, first
+launch its normal command from Konsole and record the error. A package wrapper
+may not have an Electron marker next to the executable; a direct test does not
+need menu-entry detection. Do not change Android's security settings.
+
+When the normal launch reports a recognized Chromium sandbox initialization
+failure, developers can perform a one-time **offline** startup-only test:
+
+```sh
+droiddeck-electron-compat test-once --acknowledge-unsandboxed-test chatgpt
+```
+
+This explicit test tries the original command first and, on the same narrowly
+matched failure as the desktop compatibility helper, retries at most once.
+It neither enables the persistent option nor modifies KDE launchers, and will
+refuse to run wrappers such as `sh`, `sudo`, `flatpak`, or `env`. Ordinary
+launches and existing user preferences are not changed. The retry is **not a
+restored Linux sandbox**. Do not sign in, open untrusted content, or use this as
+an everyday browser; it protects neither your files nor your account from a
+compromised application process. Abort the test if the program tries to go
+online. A separate disposable test profile is recommended, not a guarantee of
+isolation. If the launcher starts but a backend still fails, report that error
+separately instead of broadening the fallback.
+
+ChatGPT Desktop's exact Linux build on the Fold7 has not yet been verified. This
+command only tests compatibility at the Electron startup boundary; it is not a
+claim that ChatGPT, its sign-in, or Codex tooling functions on that device.

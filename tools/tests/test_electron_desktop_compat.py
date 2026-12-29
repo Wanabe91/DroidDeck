@@ -330,6 +330,34 @@ class ElectronCompatibility(unittest.TestCase):
                       "[18:FATAL:setuid_sandbox_host.cc(169)] The SUID sandbox helper binary was found, but is not configured correctly."):
             self.assertEqual(len(self.launches(DIAG=error)[1]), 2)
 
+    def test_one_time_direct_test_does_not_enable_global_compatibility(self):
+        self.cfg.unlink()
+        base = [sys.executable, str(SCRIPT), "test-once", "--acknowledge-unsandboxed-test", str(self.app)]
+        result = subprocess.run(base, env=self.env, capture_output=True, timeout=4)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = [json.loads(row)[0] for row in self.log.read_text().splitlines()]
+        self.assertEqual(rows, [[], ["--no-sandbox"]])
+        self.assertFalse(self.cfg.exists())
+        self.assertFalse(self.user.exists())
+        self.assertEqual(len(self.launches()[1]), 1)
+
+    def test_one_time_test_requires_explicit_acknowledgment_direct_native_command(self):
+        base = [sys.executable, str(SCRIPT), "test-once"]
+        ack = "--acknowledge-unsandboxed-test"
+        for args, env in [([str(self.app)], self.env), ([ack, "env", str(self.app)], self.env),
+                          ([ack, str(self.app)], {**self.env, "DDNATV_ROOT": ""})]:
+            result = subprocess.run(base + args, env=env, capture_output=True, timeout=4)
+            self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.log.exists())
+
+    def test_one_time_test_does_not_retry_other_errors_or_override_sandbox_flags(self):
+        base = [sys.executable, str(SCRIPT), "test-once", "--acknowledge-unsandboxed-test", str(self.app)]
+        for args, env in [([], {**self.env, "DIAG": "other error"}), (["--enable-sandbox"], self.env)]:
+            self.log.unlink(missing_ok=True)
+            result = subprocess.run(base + args, env=env, capture_output=True, timeout=4)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(len(self.log.read_text().splitlines()), 1)
+
     def test_explicit_sandbox_choice_children_node_and_disabled_installation(self):
         for args in (["--enable-sandbox"], ["--type=renderer"], ["--no-sandbox"]):
             self.assertEqual(len(self.launches(args)[1]), 1)
