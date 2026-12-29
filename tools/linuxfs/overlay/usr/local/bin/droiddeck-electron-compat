@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Retry a native Electron desktop launcher once after Chromium refuses to start its sandbox."""
 from contextlib import ExitStack
+import errno
 import fcntl
 import hashlib
 import os
@@ -177,7 +178,13 @@ def start(argv, *, once=False):
         os.execvp(argv[0], [*argv[:idx], *inner])
     if (not once and not enabled()) or os.environ.get("ELECTRON_RUN_AS_NODE"):
         os.execvp(argv[0], argv)
-    status, retry = first_attempt(argv)
+    try:
+        status, retry = first_attempt(argv)
+    except OSError as exc:
+        # A failed exec is not Chromium's sandbox diagnostic and must not
+        # cause an unsandboxed retry.
+        write_stderr(f"DroidDeck: could not start {argv[0]}: {exc}\n".encode(errors="replace"))
+        return 127 if exc.errno == errno.ENOENT else 126
     if retry:
         write_stderr(b"DroidDeck is retrying this application once with --no-sandbox "
                      b"after sandbox initialization failed\n")
@@ -378,7 +385,18 @@ def watch():
     lock.close()
 
 
+def configure_native_subprocess():
+    """Use CPython's fork/exec path only in the native DroidDeck helper."""
+    if os.environ.get("DDNATV_ROOT"):
+        # Native guest issue #3838 and a Fold7 trace on Python 3.14: fast
+        # spawn/vfork may report ENOENT on existing guest executables.
+        # CPython documents these switches; they affect only this process.
+        subprocess._USE_POSIX_SPAWN = False
+        subprocess._USE_VFORK = False
+
+
 def main(argv):
+    configure_native_subprocess()
     if argv[:1] == ["run"] and len(argv) > 1:
         return start(argv[1:])
     if argv[:1] == ["test-once"]:

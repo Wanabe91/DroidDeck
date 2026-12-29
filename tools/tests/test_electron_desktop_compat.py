@@ -12,6 +12,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+from unittest import mock
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "linuxfs/overlay/usr/local/bin/droiddeck-electron-compat"
@@ -329,6 +330,29 @@ class ElectronCompatibility(unittest.TestCase):
         for error in ("[18:ERROR:content/browser/zygote_host/zygote_host_impl_linux.cc:117] Running as root without --no-sandbox is not supported",
                       "[18:FATAL:setuid_sandbox_host.cc(169)] The SUID sandbox helper binary was found, but is not configured correctly."):
             self.assertEqual(len(self.launches(DIAG=error)[1]), 2)
+
+    def test_native_helper_disables_fast_spawn_only_in_its_process(self):
+        configure = COMPAT["configure_native_subprocess"]
+        with mock.patch.object(subprocess, "_USE_POSIX_SPAWN", True, create=True), \
+             mock.patch.object(subprocess, "_USE_VFORK", True, create=True):
+            with mock.patch.dict(os.environ, {"DDNATV_ROOT": ""}):
+                configure()
+                self.assertTrue(subprocess._USE_POSIX_SPAWN)
+                self.assertTrue(subprocess._USE_VFORK)
+            with mock.patch.dict(os.environ, {"DDNATV_ROOT": "/guest"}):
+                configure()
+                self.assertFalse(subprocess._USE_POSIX_SPAWN)
+                self.assertFalse(subprocess._USE_VFORK)
+
+    def test_failed_spawn_reports_error_without_sandbox_retry(self):
+        self.app.unlink()
+        base = [sys.executable, str(SCRIPT), "test-once", "--acknowledge-unsandboxed-test", str(self.app)]
+        result = subprocess.run(base, env=self.env, capture_output=True, timeout=4)
+        self.assertEqual(result.returncode, 127)
+        self.assertIn(b"could not start", result.stderr)
+        self.assertNotIn(b"retrying this application", result.stderr)
+        self.assertNotIn(b"Traceback", result.stderr)
+        self.assertFalse(self.log.exists())
 
     def test_one_time_direct_test_does_not_enable_global_compatibility(self):
         self.cfg.unlink()

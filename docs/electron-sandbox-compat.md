@@ -75,3 +75,15 @@ No executable from that package was run, and the earlier 26.1215.41732 build
 and a physical Fold7 remain untested. This command only tests compatibility at
 the Electron startup boundary; it is not a claim that ChatGPT, sign-in or Codex
 work on that device.
+
+### Native process startup on Android 17
+
+A Fold7 running version 26.1218.102019 of ChatGPT reproduced `ENOENT` both
+through the package command and directly through `/usr/lib/chatgpt/ChatGPT`.
+The latter traceback showed Python 3.14 calling `os.posix_spawn()`, before
+Chromium could initialize its sandbox. The helper now selects the documented
+CPython fork/exec fallback solely when `DDNATV_ROOT` identifies native mode.
+A missing executable is reported as an ordinary launch error, never a sandbox
+failure. See [DroidDeck #3838](https://github.com/Droid-Deck/DroidDeck/issues/3838)
+and the [Python documentation](https://docs.python.org/3/library/subprocess.html#disable-use-of-posix-spawn).
+This change is locally regression-tested; device confirmation is pending.
